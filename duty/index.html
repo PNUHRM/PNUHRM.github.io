@@ -234,7 +234,7 @@ function renderSavedList(){
   list.innerHTML = keys.map(k => {
     const r = all[k];
     return `<div class="saved-item"><span class="nm">${r.year}년 ${r.month}월</span>
-      <span class="tag">${r.schedule.filter(s=>s.name).length}일${r.weMult>1?' · 일숙직 2인':''}</span>
+      <span class="tag">${r.schedule.filter(s=>s.name).length}일${(r.weMult||LEGACY_WE_MULT[k]||1)>1?' · 일숙직 2인':''}</span>
       <button onclick="viewMonth('${k}')">보기</button>
       ${r.replaced && r.replaced.length ? `<button onclick="restorePrev('${k}')" title="다시 생성하기 전 일정으로 되돌림">이전본 복원</button>` : ''}
       <button class="del" onclick="deleteMonth('${k}')" title="삭제">✕</button></div>`;
@@ -367,7 +367,7 @@ function generate(){
     manual: parseNames(document.getElementById('manual').value),
     overrides: {},     // day -> 이름 (숙직 교체. 주말·공휴일은 일직도 따라 바뀜)
     dayOverrides: {},  // day -> 이름 (주말·공휴일 일직만 따로 교체)
-    weMult: WE_MULT,   // 주말·공휴일 = 일직+숙직 2칸 표기 (옛 7~9월 기록은 1칸이지만 집계는 똑같이 2회)
+    weMult: WE_MULT,   // 주말·공휴일 = 일직+숙직 2칸 표기 (옛 기록은 LEGACY_WE_MULT 참고)
     balance: 'split',  // 평일·주말 누적 각각 균형
   };
   if(existing){
@@ -421,11 +421,13 @@ function warn(msg){ return `<div class="warnbox">⚠️ ${msg}</div>`; }
 function monthLabel(k){ const [y,m]=k.split('-'); return `${y.slice(2)}.${+m}월`; }
 
 // ---- 유효 일정/집계 계산 (자동 + 수동교체 반영) ----
-// 평일 = 숙직 횟수. 주말·공휴 = 숙직 1 + 일직 1. 옛 7~9월 기록(weMult 없음)도 일직을 숙직자가 선 것으로 2회 집계
+// 평일 = 숙직 횟수. 주말·공휴 = 숙직 1 + 일직 1.
+// 옛 기록(weMult 없음): 7·8월은 주말 1인(1회), 9월은 숙직자가 일직도 선 것으로 2회 집계
+const LEGACY_WE_MULT = { '2026-09': 2 };
 function computeEffective(rec){
   const autoNames = rec.people.map(p=>p.name);
   const manualNames = (rec.manual||[]).filter(n=>!autoNames.includes(n));
-  const weMult = rec.weMult || 1;
+  const weMult = rec.weMult || LEGACY_WE_MULT[monthKey(rec.year, rec.month)] || 1;
   const split = weMult > 1;
   const ov = rec.overrides || {}, dov = rec.dayOverrides || {};
 
@@ -433,7 +435,7 @@ function computeEffective(rec){
     const night = ov[r.day]!=null ? ov[r.day] : r.name;
     const isWe = r.type==='we';
     const dayOvr = split && isWe && dov[r.day]!=null;
-    return { ...r, base:r.name, eff:night, effDay: isWe ? (dayOvr ? dov[r.day] : night) : null, dayOvr };
+    return { ...r, base:r.name, eff:night, effDay: split && isWe ? (dayOvr ? dov[r.day] : night) : null, dayOvr };
   });
 
   const cnt = {};
@@ -531,7 +533,7 @@ function renderOutput(rec, touch){
       ? `<tr><td style="text-align:left">${s.name}${tag}</td><td><b>${s.wd}</b></td><td>${s.we}</td><td>${s.day}</td><td><b>${s.weTot}</b></td></tr>`
       : `<tr><td style="text-align:left">${s.name}${tag}</td><td><b>${s.wd}</b></td><td>${s.we}일</td><td><b>${s.weTot}</b></td></tr>`;
   }
-  html += `</tbody></table><div class="hint">평일과 주말은 따로 셉니다. 주말·공휴 하루 = 일직 1 + 숙직 1.${split ? '' : ' 이 달은 일직 칸이 없던 기록이라 숙직자가 일직도 선 것으로 셉니다.'}</div></div>`;
+  html += `</tbody></table><div class="hint">평일과 주말은 따로 셉니다. 주말·공휴 하루 = 일직 1 + 숙직 1.${split ? '' : ' 이 달은 주말·공휴일 1인 근무라 1회로 셉니다.'}</div></div>`;
 
   // 누적 (저장된 첫 달 ~ 이번 달). 이번 달은 화면의 최신 상태로 계산. 평일·주말 따로
   const key = monthKey(year, month);
@@ -551,7 +553,7 @@ function renderOutput(rec, touch){
     const c = cum[s.name];
     html += `<tr><td style="text-align:left">${s.name}${tag}</td><td><b>${c.wd}</b></td><td>${s.wd}</td><td>${s.manual?'-':next.wd[s.name]}</td><td><b>${c.we}</b></td><td>${s.weTot}</td><td>${s.manual?'-':next.we[s.name]}</td></tr>`;
   }
-  html += `</tbody></table><div class="hint">주말은 일직·숙직을 각 1회로 셉니다(7~9월 기록 포함). 수동 인원은 이월 대상이 아닙니다(-).</div></div>`;
+  html += `</tbody></table><div class="hint">주말은 일직·숙직을 각 1회로 셉니다(7·8월은 1인 근무라 하루 1회, 9월은 일숙직 2회). 수동 인원은 이월 대상이 아닙니다(-).</div></div>`;
   html += `</div>`;
 
   out.innerHTML = html;
